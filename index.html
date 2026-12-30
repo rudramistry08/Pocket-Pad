@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#090d16">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>PocketPad</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-mark">P</div>
+        <div>
+          <div class="brand">POCKET<span>PAD</span></div>
+          <div class="subtitle">PHONE → PC CONTROLLER</div>
+        </div>
+      </div>
+      <div class="connection-state" id="connectionState">
+        <span class="state-dot"></span><span id="connectionText">NOT CONNECTED</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="connect-panel" id="connectPanel">
+        <div class="connect-icon">⌁</div>
+        <p class="eyebrow">LOCAL WI-FI CONNECTION</p>
+        <h1>Connect your controller</h1>
+        <p class="connect-copy">Keep your phone and Windows PC on the same Wi-Fi. Enter the 6-digit PIN shown in the PocketPad window on your PC.</p>
+        <form id="connectForm" autocomplete="off">
+          <label for="pinInput">PAIRING PIN</label>
+          <input id="pinInput" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required>
+          <button class="connect-button" type="submit">CONNECT TO PC <span>↗</span></button>
+        </form>
+        <p class="connect-message" id="connectMessage" aria-live="polite">Waiting for your PIN.</p>
+      </section>
+
+      <section class="controller" id="controller" aria-label="Virtual Xbox controller" hidden>
+        <div class="controller-topline">
+          <div><span class="live-dot"></span> CONTROLLER ACTIVE</div>
+          <button id="disconnectButton" class="text-button" type="button">DISCONNECT</button>
+        </div>
+
+        <div class="control-grid">
+          <section class="side left-side" aria-label="Left controls">
+            <div class="shoulder-row">
+              <button class="trigger" data-trigger="lt" type="button"><small>LT</small><strong>TRIGGER</strong></button>
+              <button class="shoulder" data-button="LB" type="button">LB</button>
+            </div>
+            <div class="left-controls">
+              <div class="stick-wrap">
+                <div class="stick-label">LEFT STICK</div>
+                <div class="stick" data-stick="left" aria-label="Left analogue stick">
+                  <div class="stick-ring"></div><div class="stick-knob"><span></span></div>
+                </div>
+                <button class="stick-click" data-button="LS" type="button">L3</button>
+              </div>
+              <div class="dpad-wrap">
+                <div class="stick-label">D-PAD</div>
+                <div class="dpad">
+                  <button data-button="UP" class="dpad-btn up" type="button" aria-label="D-pad up">▲</button>
+                  <button data-button="LEFT" class="dpad-btn left" type="button" aria-label="D-pad left">◀</button>
+                  <button data-button="RIGHT" class="dpad-btn right" type="button" aria-label="D-pad right">▶</button>
+                  <button data-button="DOWN" class="dpad-btn down" type="button" aria-label="D-pad down">▼</button>
+                  <div class="dpad-center"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="middle-side" aria-label="Menu controls">
+            <div class="middle-brand">POCKETPAD <span>360</span></div>
+            <div class="menu-buttons">
+              <button data-button="BACK" type="button">BACK</button>
+              <button data-button="START" type="button">START</button>
+            </div>
+            <div class="middle-hint">TOUCH CONTROLS<br>LOW-LATENCY WI-FI</div>
+          </section>
+
+          <section class="side right-side" aria-label="Right controls">
+            <div class="shoulder-row right-shoulders">
+              <button class="shoulder" data-button="RB" type="button">RB</button>
+              <button class="trigger" data-trigger="rt" type="button"><small>RT</small><strong>TRIGGER</strong></button>
+            </div>
+            <div class="right-controls">
+              <div class="stick-wrap right-stick-wrap">
+                <div class="stick-label">RIGHT STICK</div>
+                <div class="stick" data-stick="right" aria-label="Right analogue stick">
+                  <div class="stick-ring"></div><div class="stick-knob"><span></span></div>
+                </div>
+                <button class="stick-click" data-button="RS" type="button">R3</button>
+              </div>
+              <div class="face-wrap">
+                <div class="stick-label">ACTION</div>
+                <div class="face-buttons">
+                  <button data-button="Y" class="face y" type="button">Y</button>
+                  <button data-button="X" class="face x" type="button">X</button>
+                  <button data-button="B" class="face b" type="button">B</button>
+                  <button data-button="A" class="face a" type="button">A</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div class="bottom-note">HOLD TO PRESS · RELEASE TO LIFT · ROTATE PHONE FOR LANDSCAPE</div>
+      </section>
+    </main>
+    <footer>POCKETPAD <span>•</span> LOCAL NETWORK ONLY</footer>
+  </div>
+  <script src="/app.js" defer></script>
+</body>
+</html>
