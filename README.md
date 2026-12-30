@@ -1,59 +1,90 @@
 # PocketPad
 
-Use your phone as a virtual Xbox 360 controller for Windows PC games over your local Wi-Fi network.
+**Turn your phone into a wireless Xbox 360-compatible controller for Windows PC games.**
 
-## What is included
+PocketPad connects a mobile browser to a small Windows companion over your private Wi-Fi network. The companion translates touch input into a virtual XInput gamepad, so compatible Windows games can read it like a controller.
 
-- Mobile browser controller UI designed for touch and landscape mode
-- A/B/X/Y, D-pad, LB/RB, LT/RT, Start/Back, L3/R3
-- Two analogue sticks
-- Six-digit pairing PIN
-- Windows bridge that exposes a virtual Xbox 360 controller to games
-- Automatic reset of all controls when the phone disconnects
+## PocketPad 2.0 highlights
+
+- Landscape-first, responsive controller designed for phones and tablets
+- Full ABXY face buttons, D-pad, L2/R2 triggers, LB/RB bumpers, Start/Back and L3/R3 stick clicks
+- Two analogue sticks with circular range and a small centre dead zone
+- Six-digit pairing PIN; one active phone session at a time
+- Live round-trip latency indicator
+- Optional phone haptic feedback and fullscreen mode
+- Short automatic reconnect attempts after brief Wi-Fi interruptions
+- Input heartbeat and server-side timeout that resets the virtual controller if the phone disappears
+- Efficient change-driven input packets, with a lightweight heartbeat for connection health
+- No cloud account, external JavaScript libraries, or third-party web assets
 
 ## Requirements
 
-- Windows 10 or Windows 11 PC
+- Windows 10 or Windows 11
 - Python 3 installed on Windows
-- Phone and PC connected to the same Wi-Fi network
-- A game running on the Windows PC that supports an Xbox/XInput controller
+- Phone and PC connected to the same trusted Wi-Fi network
+- Windows virtual gamepad driver used by the vgamepad package (ViGEmBus)
+- A Windows game that supports an Xbox/XInput controller
 
-This is a Wi-Fi controller for games running on the PC. It does not pair with an Xbox console. Bluetooth phone-to-PC HID mode is not included in this browser-based version.
+PocketPad controls games running on the Windows PC. It does **not** pair directly with an Xbox console. This browser-based version uses Wi-Fi; Bluetooth controller mode is not included.
 
-## Install
+## Install on Windows
 
-1. Extract the entire `PocketPad` folder on your Windows PC.
-2. Double-click `Install.bat`.
-3. The installer creates a local Python environment and installs the required libraries. The `vgamepad` package may launch a separate ViGEmBus driver installer. Read its prompts; it installs a Windows virtual-controller driver and may request administrator approval or a reboot.
-4. After installation, double-click `Run.bat`.
-5. The terminal displays a phone URL and a six-digit pairing PIN. Keep that window open. Startup output and errors are also saved to `pocketpad.log`.
-6. Connect your phone to the same Wi-Fi network, open the displayed URL in Chrome/Safari, enter the PIN, and tap **Connect to PC**.
-7. Rotate the phone to landscape for the controller layout.
-8. Launch your PC game and enable/select controller input in its settings if necessary.
+1. Download the repository using **Code → Download ZIP**, then extract the folder.
+2. Double-click Install.bat.
+3. Allow the Python packages to install. The virtual gamepad dependency may also require the ViGEmBus driver installer to complete. Follow its prompts and restart Windows if requested.
+4. Double-click Run.bat.
+5. Keep the terminal window open. It displays the PC's local network address and a six-digit pairing PIN.
+6. Connect your phone to the same Wi-Fi network. Open the displayed address in your mobile browser.
+7. Enter the PIN and tap **Connect to PC**.
+8. Rotate your phone to landscape for the full controller layout.
+9. Open your game and enable controller input if the game has an input-selection setting.
 
-## Check that Windows sees the controller
+## New controls and indicators
 
-While PocketPad is running, press `Win + R`, enter `joy.cpl`, and press Enter. Windows should list an Xbox 360-compatible controller. Open its properties to test buttons and sticks.
+- **Haptics:** Toggle phone vibration feedback for button presses (only on browsers and devices that support vibration).
+- **Fullscreen:** Hide browser chrome where the browser supports fullscreen mode.
+- **Latency:** The displayed value is the browser-to-PC WebSocket round-trip time. It is a useful connection indicator, not a guaranteed measurement of in-game input delay.
+- **Reconnect:** After a brief connection loss, PocketPad tries to reconnect using the PIN entered for the current session. If the PC server restarts and generates a new PIN, enter the new code manually.
+
+## Verify the virtual controller
+
+While PocketPad is running, press Win + R, enter joy.cpl, and press Enter. Windows should show an Xbox 360-compatible controller. Open its properties to test the buttons and analogue sticks.
 
 ## Troubleshooting
 
-- **No IP address or PIN appears:** Keep the Run.bat window open and read the error shown there. The same details are saved in `pocketpad.log`. Run `Diagnose.bat` and check its virtual-controller test. If controller creation fails, install/repair the ViGEmBus driver and restart Windows if requested.
-- **Run.bat window closes too quickly:** The updated Run.bat pauses after the server exits. Make sure you extracted the latest ZIP to a normal folder before running it.
-- **Phone cannot open the page:** Confirm both devices are on the same Wi-Fi. Guest networks and router client-isolation settings can block device-to-device traffic.
-- **Windows Firewall prompt appears:** Allow Python on **Private networks only** when you are on your trusted home Wi-Fi. Do not enable access on public networks.
-- **PIN is rejected:** Use the current PIN printed in the PC terminal. Each server launch creates a new PIN.
-- **Virtual controller is missing:** Run `Install.bat` again and check whether the ViGEmBus driver installer completed. Restart Windows if requested.
-- **Game does not react:** Confirm `joy.cpl` detects the controller, then check the game's controller/input settings. Some games only read controllers when enabled in their settings.
-- **Input sticks after leaving the page:** PocketPad resets the virtual controller on a normal disconnect. If a browser or PC process is force-closed, restart `Run.bat` to clear the virtual controller state.
+- **No IP address or PIN:** Keep the server terminal open and check pocketpad.log. Run Diagnose.bat for Python, network, port and virtual-driver checks.
+- **Phone cannot open the page:** Confirm both devices are on the same Wi-Fi. Guest networks and router client isolation can prevent devices from seeing each other.
+- **Windows Firewall prompt:** Allow Python on **Private networks only** while using a trusted home network. Do not enable access on public networks.
+- **Pairing fails:** Use the current PIN printed by the running PC server. A new PIN is generated each time PocketPad starts.
+- **Controller does not appear in joy.cpl:** Check that the ViGEmBus driver completed installation. Run Install.bat and Diagnose.bat again; restart Windows if the driver installer asks.
+- **Game does not respond:** Confirm joy.cpl sees the controller, then check the game's controller/input settings.
+- **Controller disconnects:** Keep both devices on the same Wi-Fi. PocketPad makes a few automatic reconnect attempts; after that, return to the PIN screen and reconnect.
+- **Input appears stuck:** The server clears input on disconnect and after a missed heartbeat. Restart Run.bat if Windows still shows a stuck virtual controller.
 
 ## Network and privacy
 
-PocketPad serves the controller page and WebSocket on the same local port (default `8765`). It is intended for a trusted private home network. Do not port-forward this port on your router or expose the server to the public internet. The pairing PIN is generated each time the server starts.
+PocketPad serves its page and WebSocket on the local network, using port 8765 by default. It is designed for a trusted private network.
+
+- Do not port-forward port 8765 or expose the server to the public internet.
+- Only one authenticated phone can control the virtual gamepad at a time.
+- The pairing PIN is generated when the server starts.
+- No input data is sent to a cloud service.
+
+## Project structure
+
+- server.py — Windows HTTP/WebSocket server and virtual gamepad bridge
+- index.html — Mobile controller interface
+- style.css — Responsive controller design
+- app.js — Touch input, pairing, latency and reconnect logic
+- requirements.txt — Python dependencies
+- Install.bat — Windows setup
+- Run.bat — Start the controller server
+- Diagnose.bat — Troubleshooting checks
 
 ## Driver note
 
-The current `vgamepad` Python package documents Xbox 360 controller emulation on Windows and uses ViGEmBus. The original ViGEmBus project has been retired and is no longer receiving updates. This project uses it because it provides a straightforward XInput-compatible virtual controller, but the driver is an older dependency.
+PocketPad uses vgamepad with ViGEmBus to expose a virtual Xbox 360-compatible controller to Windows. The original ViGEmBus project has been retired and no longer receives upstream updates. This dependency is kept for compatibility with the existing Windows virtual-controller implementation; it should be treated as a legacy driver dependency.
 
-## Stop
+## Stop the server
 
-Switch to the PocketPad terminal and press `Ctrl + C`.
+Switch to the PocketPad terminal and press Ctrl + C.

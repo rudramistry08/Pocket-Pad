@@ -1,29 +1,43 @@
 (() => {
   'use strict';
 
-  const connectPanel = document.getElementById('connectPanel');
-  const controller = document.getElementById('controller');
-  const form = document.getElementById('connectForm');
-  const pinInput = document.getElementById('pinInput');
-  const connectMessage = document.getElementById('connectMessage');
-  const connectionState = document.getElementById('connectionState');
-  const connectionText = document.getElementById('connectionText');
-  const disconnectButton = document.getElementById('disconnectButton');
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+  const connectPanel = $('#connectPanel');
+  const controller = $('#controller');
+  const form = $('#connectForm');
+  const pinInput = $('#pinInput');
+  const connectMessage = $('#connectMessage');
+  const connectionState = $('#connectionState');
+  const connectionText = $('#connectionText');
+  const disconnectButton = $('#disconnectButton');
+  const hapticsButton = $('#hapticsButton');
+  const fullscreenButton = $('#fullscreenButton');
+  const latencyValue = $('#latencyValue');
+  const centerLatency = $('#centerLatency');
 
   let socket = null;
   let authorized = false;
-  let retryTimer = null;
-  let animationFrame = 0;
-  let lastPin = '';
+  let activePin = '';
+  let reconnectTimer = 0;
+  let heartbeatTimer = 0;
+  let sendFrame = 0;
+  let reconnectAttempts = 0;
+  let hapticsEnabled = true;
+  let manuallyDisconnected = false;
 
   const state = {
     buttons: new Set(),
     axes: { lx: 0, ly: 0, rx: 0, ry: 0 },
-    triggers: { lt: 0, rt: 0 },
+    triggers: { lt: 0, rt: 0 }
   };
+  const buttonPointers = new Map();
+  const triggerPointers = new Map();
 
-  function setConnection(connected, label) {
-    connectionState.classList.toggle('connected', connected);
+  function setConnection(mode, label) {
+    connectionState.classList.toggle('connected', mode === 'connected');
+    connectionState.classList.toggle('connecting', mode === 'connecting');
     connectionText.textContent = label;
   }
 
@@ -32,109 +46,196 @@
     connectMessage.classList.toggle('error', isError);
   }
 
-  function packet() {
+  function vibrate(duration = 8) {
+    if (hapticsEnabled && typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(duration); } catch (_) { /* Haptics are optional. */ }
+    }
+  }
+
+  function currentPacket() {
     return {
       type: 'input',
       buttons: Array.from(state.buttons),
       axes: { ...state.axes },
-      triggers: { ...state.triggers },
+      triggers: { ...state.triggers }
     };
   }
 
-  function sendNow() {
+  function sendPacket() {
     if (socket && socket.readyState === WebSocket.OPEN && authorized) {
-      socket.send(JSON.stringify(packet()));
+      try { socket.send(JSON.stringify(currentPacket())); } catch (_) { /* Close handler recovers. */ }
     }
   }
 
-  function scheduleSend() {
-    if (animationFrame) return;
-    animationFrame = requestAnimationFrame(() => {
-      animationFrame = 0;
-      sendNow();
+  function queueSend() {
+    if (sendFrame) return;
+    sendFrame = requestAnimationFrame(() => {
+      sendFrame = 0;
+      sendPacket();
     });
+  }
+
+  function clearHeartbeat() {
+    if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+    heartbeatTimer = 0;
+  }
+
+  function startHeartbeat(currentSocket) {
+    clearHeartbeat();
+    heartbeatTimer = window.setInterval(() => {
+      if (socket !== currentSocket || currentSocket.readyState !== WebSocket.OPEN || !authorized) return;
+      const sentAt = performance.now();
+      try {
+        currentSocket.send(JSON.stringify({ type: 'heartbeat', sentAt }));
+      } catch (_) {
+        // The WebSocket close event handles recovery.
+      }
+    }, 2000);
+  }
+
+  function updateLatency(value) {
+    const safe = Number.isFinite(value) ? Math.max(0, Math.round(value)) : null;
+    const label = safe === null ? '-- ms' : safe + ' ms';
+    latencyValue.textContent = label;
+    centerLatency.textContent = safe === null ? '--' : String(safe);
+    const unit = document.createElement('small');
+    unit.textContent = 'ms';
+    centerLatency.appendChild(unit);
+    latencyValue.title = safe === null ? 'Waiting for latency sample' : 'Round-trip: ' + safe + ' milliseconds';
+  }
+
+  function clearVisualPresses() {
+    $$('.is-down').forEach((element) => element.classList.remove('is-down'));
+    $$('[aria-pressed="true"]', controller).forEach((element) => element.setAttribute('aria-pressed', 'false'));
   }
 
   function resetLocalState() {
     state.buttons.clear();
     Object.keys(state.axes).forEach((key) => { state.axes[key] = 0; });
     Object.keys(state.triggers).forEach((key) => { state.triggers[key] = 0; });
-    document.querySelectorAll('.is-down').forEach((button) => button.classList.remove('is-down'));
-    document.querySelectorAll('.stick-knob').forEach((knob) => { knob.style.transform = 'translate(-50%, -50%)'; });
+    buttonPointers.clear();
+    triggerPointers.clear();
+    clearVisualPresses();
+    $$('.stick-knob').forEach((knob) => { knob.style.transform = 'translate(-50%, -50%)'; });
+  }
+
+  function returnToPairing(message, isError = false) {
+    controller.hidden = true;
+    connectPanel.hidden = false;
+    setConnection('disconnected', 'NOT CONNECTED');
+    showMessage(message, isError);
+    updateLatency(null);
   }
 
   function disconnect(manual = true) {
-    clearTimeout(retryTimer);
+    manuallyDisconnected = manual;
+    clearTimeout(reconnectTimer);
+    reconnectTimer = 0;
+    clearHeartbeat();
     authorized = false;
     resetLocalState();
     if (socket) {
-      const oldSocket = socket;
+      const old = socket;
       socket = null;
-      try { oldSocket.close(); } catch (_) { /* already closed */ }
+      try { old.close(1000, 'User disconnected'); } catch (_) { /* Already closed. */ }
     }
-    controller.hidden = true;
-    connectPanel.hidden = false;
-    setConnection(false, 'NOT CONNECTED');
-    if (manual) showMessage('Disconnected. Enter the PC PIN to reconnect.');
+    activePin = '';
+    reconnectAttempts = 0;
+    returnToPairing('Disconnected. Enter the PC PIN to reconnect.');
   }
 
-  function connect(pin) {
-    clearTimeout(retryTimer);
-    if (socket) {
-      try { socket.close(); } catch (_) { /* ignore */ }
+  function scheduleReconnect() {
+    if (manuallyDisconnected || !activePin || reconnectAttempts >= 4) {
+      activePin = '';
+      returnToPairing('Connection lost. Check the PC and Wi-Fi, then enter the current PIN.', true);
+      return;
     }
-    lastPin = pin;
+    const delays = [700, 1400, 2600, 4000];
+    const delay = delays[reconnectAttempts] || 4000;
+    reconnectAttempts += 1;
+    setConnection('connecting', 'RECONNECTING');
+    showMessage('Wi-Fi link interrupted. Reconnecting…');
+    reconnectTimer = window.setTimeout(() => connect(activePin, true), delay);
+  }
+
+  function connect(pin, isReconnect = false) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = 0;
+    manuallyDisconnected = false;
+
+    if (socket) {
+      const old = socket;
+      socket = null;
+      try { old.close(1000, 'Replacing connection'); } catch (_) { /* Ignore old socket. */ }
+    }
+
+    activePin = pin;
     authorized = false;
-    showMessage('Connecting to your PC…');
-    setConnection(false, 'CONNECTING');
+    setConnection('connecting', isReconnect ? 'RECONNECTING' : 'CONNECTING');
+    showMessage(isReconnect ? 'Restoring the controller link…' : 'Connecting to your PC…');
 
-    const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsPort = location.port || '8765';
-    const address = `${wsProtocol}//${location.hostname}:${wsPort}/ws`;
-    socket = new WebSocket(address);
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const port = location.port || '8765';
+    const current = new WebSocket(protocol + '//' + location.hostname + ':' + port + '/ws');
+    socket = current;
 
-    socket.addEventListener('open', () => {
-      if (socket && socket.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify({ type: 'auth', pin }));
+    current.addEventListener('open', () => {
+      if (socket !== current) return;
+      try {
+        current.send(JSON.stringify({ type: 'auth', pin }));
+      } catch (_) {
+        showMessage('Could not send the pairing code. Reconnect and try again.', true);
       }
     });
 
-    socket.addEventListener('message', (event) => {
+    current.addEventListener('message', (event) => {
+      if (socket !== current) return;
       let message;
       try { message = JSON.parse(event.data); } catch (_) { return; }
+
       if (message.type === 'auth') {
         if (message.ok) {
           authorized = true;
+          reconnectAttempts = 0;
           connectPanel.hidden = true;
           controller.hidden = false;
-          setConnection(true, 'PC CONNECTED');
-          sendNow();
+          setConnection('connected', 'PC CONNECTED');
+          showMessage('Connected.');
+          startHeartbeat(current);
+          sendPacket();
+          vibrate(18);
         } else {
-          showMessage(message.message || 'Could not connect.', true);
-          if (socket) socket.close();
-          setConnection(false, 'PAIRING FAILED');
+          authorized = false;
+          activePin = '';
+          returnToPairing(message.message || 'Pairing was rejected. Check the PIN.', true);
+          try { current.close(1008, 'Pairing rejected'); } catch (_) { /* Ignore. */ }
         }
+      } else if (message.type === 'pong' && Number.isFinite(message.sentAt)) {
+        updateLatency(performance.now() - message.sentAt);
       } else if (message.type === 'error') {
-        showMessage(message.message || 'Connection error.', true);
+        showMessage(message.message || 'The PC reported an input error.', true);
       }
     });
 
-    socket.addEventListener('close', () => {
-      const wasConnected = authorized;
+    current.addEventListener('close', () => {
+      if (socket !== current) return;
+      socket = null;
+      clearHeartbeat();
+      const wasAuthorized = authorized;
       authorized = false;
       resetLocalState();
-      if (socket && socket.readyState === WebSocket.CLOSED) socket = null;
-      if (!controller.hidden) {
-        controller.hidden = true;
-        connectPanel.hidden = false;
-        setConnection(false, 'CONNECTION LOST');
-        showMessage(wasConnected ? 'Connection lost. Reconnect using the PIN.' : 'Could not connect. Check the PIN and Wi-Fi.', true);
+      if (wasAuthorized && !manuallyDisconnected) {
+        scheduleReconnect();
+      } else if (!manuallyDisconnected && activePin) {
+        activePin = '';
+        returnToPairing('Could not connect. Check the PIN and make sure both devices share the same Wi-Fi.', true);
+      } else if (manuallyDisconnected) {
+        returnToPairing('Disconnected. Enter the PC PIN to reconnect.');
       }
     });
 
-    socket.addEventListener('error', () => {
-      showMessage('Could not reach the PC. Check the address and Wi-Fi.', true);
-      setConnection(false, 'CONNECTION ERROR');
+    current.addEventListener('error', () => {
+      if (socket === current) showMessage('Could not reach the PC. Check its IP address and Wi-Fi.', true);
     });
   }
 
@@ -142,7 +243,7 @@
     event.preventDefault();
     const pin = pinInput.value.trim();
     if (!/^\d{6}$/.test(pin)) {
-      showMessage('Enter the 6-digit PIN shown on the PC.', true);
+      showMessage('Enter the six-digit PIN shown in the PC terminal.', true);
       pinInput.focus();
       return;
     }
@@ -151,107 +252,167 @@
 
   disconnectButton.addEventListener('click', () => disconnect(true));
 
-  // Hold buttons while a pointer is down. Pointer cancellation also releases them.
-  document.querySelectorAll('[data-button]').forEach((button) => {
+  hapticsButton.addEventListener('click', () => {
+    hapticsEnabled = !hapticsEnabled;
+    hapticsButton.setAttribute('aria-pressed', String(hapticsEnabled));
+    hapticsButton.title = hapticsEnabled ? 'Turn haptic feedback off' : 'Turn haptic feedback on';
+    vibrate(12);
+  });
+
+  fullscreenButton.addEventListener('click', async () => {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch (_) {
+      showMessage('Fullscreen is not available in this browser.', true);
+    }
+  });
+
+  function pressButton(button, pointerId) {
     const name = button.dataset.button;
-    const down = (event) => {
-      event.preventDefault();
-      try { button.setPointerCapture(event.pointerId); } catch (_) { /* optional */ }
-      state.buttons.add(name);
-      button.classList.add('is-down');
-      scheduleSend();
-    };
-    const up = (event) => {
-      event.preventDefault();
+    if (!name) return;
+    let pointers = buttonPointers.get(button);
+    if (!pointers) {
+      pointers = new Set();
+      buttonPointers.set(button, pointers);
+    }
+    if (pointers.has(pointerId)) return;
+    pointers.add(pointerId);
+    state.buttons.add(name);
+    button.classList.add('is-down');
+    button.setAttribute('aria-pressed', 'true');
+    queueSend();
+    vibrate(7);
+  }
+
+  function releaseButton(button, pointerId) {
+    const name = button.dataset.button;
+    const pointers = buttonPointers.get(button);
+    if (!pointers || !pointers.has(pointerId)) return;
+    pointers.delete(pointerId);
+    if (pointers.size === 0) {
+      buttonPointers.delete(button);
       state.buttons.delete(name);
       button.classList.remove('is-down');
-      scheduleSend();
+      button.setAttribute('aria-pressed', 'false');
+    }
+    queueSend();
+  }
+
+  $$('[data-button]').forEach((button) => {
+    button.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      try { button.setPointerCapture(event.pointerId); } catch (_) { /* Optional. */ }
+      pressButton(button, event.pointerId);
+    });
+    const release = (event) => {
+      event.preventDefault();
+      releaseButton(button, event.pointerId);
     };
-    button.addEventListener('pointerdown', down);
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => button.addEventListener(name, up));
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => button.addEventListener(name, release));
     button.addEventListener('contextmenu', (event) => event.preventDefault());
   });
 
-  // Triggers behave like a full analogue press while held.
-  document.querySelectorAll('[data-trigger]').forEach((button) => {
-    const trigger = button.dataset.trigger;
-    const down = (event) => {
+  $$('[data-trigger]').forEach((button) => {
+    const name = button.dataset.trigger;
+    button.addEventListener('pointerdown', (event) => {
       event.preventDefault();
-      try { button.setPointerCapture(event.pointerId); } catch (_) { /* optional */ }
-      state.triggers[trigger] = 1;
+      try { button.setPointerCapture(event.pointerId); } catch (_) { /* Optional. */ }
+      let pointers = triggerPointers.get(name);
+      if (!pointers) {
+        pointers = new Set();
+        triggerPointers.set(name, pointers);
+      }
+      pointers.add(event.pointerId);
+      state.triggers[name] = 1;
       button.classList.add('is-down');
-      scheduleSend();
-    };
-    const up = (event) => {
+      button.setAttribute('aria-pressed', 'true');
+      queueSend();
+      vibrate(7);
+    });
+    const release = (event) => {
       event.preventDefault();
-      state.triggers[trigger] = 0;
-      button.classList.remove('is-down');
-      scheduleSend();
+      const pointers = triggerPointers.get(name);
+      if (!pointers) return;
+      pointers.delete(event.pointerId);
+      if (pointers.size === 0) {
+        triggerPointers.delete(name);
+        state.triggers[name] = 0;
+        button.classList.remove('is-down');
+        button.setAttribute('aria-pressed', 'false');
+      }
+      queueSend();
     };
-    button.addEventListener('pointerdown', down);
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => button.addEventListener(name, up));
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => button.addEventListener(name, release));
   });
 
-  // Circular analogue sticks with a radial dead zone.
-  document.querySelectorAll('[data-stick]').forEach((stick) => {
+  $$('[data-stick]').forEach((stick) => {
     const side = stick.dataset.stick;
     const xKey = side === 'left' ? 'lx' : 'rx';
     const yKey = side === 'left' ? 'ly' : 'ry';
-    const knob = stick.querySelector('.stick-knob');
+    const knob = $('.stick-knob', stick);
     let activePointer = null;
 
-    function updateStick(event) {
+    function moveStick(event) {
       const rect = stick.getBoundingClientRect();
-      const radius = Math.min(rect.width, rect.height) * 0.36;
+      const radius = Math.min(rect.width, rect.height) * .34;
       let x = (event.clientX - (rect.left + rect.width / 2)) / radius;
       let y = (event.clientY - (rect.top + rect.height / 2)) / radius;
       const length = Math.hypot(x, y);
-      if (length > 1) { x /= length; y /= length; }
-      const deadZone = 0.08;
-      if (Math.hypot(x, y) < deadZone) { x = 0; y = 0; }
+      if (length > 1) {
+        x /= length;
+        y /= length;
+      }
+      if (Math.hypot(x, y) < .075) {
+        x = 0;
+        y = 0;
+      }
       state.axes[xKey] = Number(x.toFixed(3));
       state.axes[yKey] = Number((-y).toFixed(3));
-      knob.style.transform = `translate(calc(-50% + ${x * radius}px), calc(-50% + ${y * radius}px))`;
-      scheduleSend();
+      knob.style.transform = 'translate(calc(-50% + ' + (x * radius) + 'px), calc(-50% + ' + (y * radius) + 'px))';
+      queueSend();
     }
 
     stick.addEventListener('pointerdown', (event) => {
       event.preventDefault();
       activePointer = event.pointerId;
-      try { stick.setPointerCapture(event.pointerId); } catch (_) { /* optional */ }
-      updateStick(event);
+      try { stick.setPointerCapture(event.pointerId); } catch (_) { /* Optional. */ }
+      moveStick(event);
     });
     stick.addEventListener('pointermove', (event) => {
-      if (activePointer === event.pointerId) updateStick(event);
+      if (activePointer === event.pointerId) moveStick(event);
     });
-    const release = (event) => {
+    const releaseStick = (event) => {
       if (activePointer !== event.pointerId) return;
       activePointer = null;
       state.axes[xKey] = 0;
       state.axes[yKey] = 0;
       knob.style.transform = 'translate(-50%, -50%)';
-      scheduleSend();
+      queueSend();
     };
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => stick.addEventListener(name, release));
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => stick.addEventListener(name, releaseStick));
   });
 
-  // Never leave a key/button held if the browser is backgrounded or the tab is closed.
-  window.addEventListener('blur', () => {
+  function releaseEverything() {
     resetLocalState();
-    sendNow();
-  });
+    sendPacket();
+  }
+
+  window.addEventListener('blur', releaseEverything);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      resetLocalState();
-      sendNow();
-    }
+    if (document.hidden) releaseEverything();
   });
   window.addEventListener('pagehide', () => {
     resetLocalState();
-    sendNow();
+    sendPacket();
   });
 
   pinInput.addEventListener('input', () => {
     pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, 6);
   });
+
+  updateLatency(null);
 })();

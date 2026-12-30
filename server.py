@@ -10,7 +10,9 @@ import math
 import secrets
 import socket
 import sys
+import time
 import traceback
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +21,6 @@ from aiohttp import WSMsgType, web
 ROOT = Path(__file__).resolve().parent
 LOG_FILE = ROOT / "pocketpad.log"
 
-# Log to both the visible console and a file so startup errors are not lost.
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s  %(levelname)s  %(message)s",
@@ -57,24 +58,14 @@ BUTTON_MAP = {
 }
 
 
-def clamp_axis(value: Any) -> float:
+def clamp_number(value: Any, lower: float, upper: float) -> float:
     try:
         number = float(value)
     except (TypeError, ValueError):
         return 0.0
     if not math.isfinite(number):
         return 0.0
-    return max(-1.0, min(1.0, number))
-
-
-def clamp_trigger(value: Any) -> float:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return 0.0
-    if not math.isfinite(number):
-        return 0.0
-    return max(0.0, min(1.0, number))
+    return max(lower, min(upper, number))
 
 
 def apply_state(gamepad: Any, previous: set[str], payload: dict[str, Any]) -> set[str]:
@@ -96,15 +87,15 @@ def apply_state(gamepad: Any, previous: set[str], payload: dict[str, Any]) -> se
         triggers = {}
 
     gamepad.left_joystick_float(
-        x_value_float=clamp_axis(axes.get("lx", 0)),
-        y_value_float=clamp_axis(axes.get("ly", 0)),
+        x_value_float=clamp_number(axes.get("lx", 0), -1.0, 1.0),
+        y_value_float=clamp_number(axes.get("ly", 0), -1.0, 1.0),
     )
     gamepad.right_joystick_float(
-        x_value_float=clamp_axis(axes.get("rx", 0)),
-        y_value_float=clamp_axis(axes.get("ry", 0)),
+        x_value_float=clamp_number(axes.get("rx", 0), -1.0, 1.0),
+        y_value_float=clamp_number(axes.get("ry", 0), -1.0, 1.0),
     )
-    gamepad.left_trigger_float(value_float=clamp_trigger(triggers.get("lt", 0)))
-    gamepad.right_trigger_float(value_float=clamp_trigger(triggers.get("rt", 0)))
+    gamepad.left_trigger_float(value_float=clamp_number(triggers.get("lt", 0), 0.0, 1.0))
+    gamepad.right_trigger_float(value_float=clamp_number(triggers.get("rt", 0), 0.0, 1.0))
     gamepad.update()
     return pressed
 
@@ -121,7 +112,7 @@ def get_lan_ip() -> str:
     """Ask Windows which local address it would use for an outbound route."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        sock.connect(("192.0.2.1", 80))  # No packet is sent by UDP connect().
+        sock.connect(("192.0.2.1", 80))
         return sock.getsockname()[0]
     except OSError:
         return "127.0.0.1"
@@ -142,16 +133,27 @@ async def app_css(_: web.Request) -> web.FileResponse:
 
 
 async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
-    ws = web.WebSocketResponse(heartbeat=20, max_msg_size=16 * 1024, compress=False)
+    ws = web.WebSocketResponse(heartbeat=15, max_msg_size=8 * 1024, compress=False)
     await ws.prepare(request)
 
     app = request.app
     authenticated = False
     pressed: set[str] = set()
+    last_seen = [time.monotonic()]
 
+    async def input_watchdog() -> None:
+        while not ws.closed:
+            await asyncio.sleep(1)
+            if authenticated and time.monotonic() - last_seen[0] > 7:
+                log.warning("Phone heartbeat timed out. Closing session and resetting controller.")
+                await ws.close(code=1001, message=b"Controller heartbeat timed out")
+                return
+
+    watchdog_task = asyncio.create_task(input_watchdog())
     try:
         async for message in ws:
             if message.type == WSMsgType.TEXT:
+                last_seen[0] = time.monotonic()
                 try:
                     payload = json.loads(message.data)
                 except json.JSONDecodeError:
@@ -176,17 +178,26 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
                         break
                     authenticated = True
                     app["active_ws"] = ws
+                    last_seen[0] = time.monotonic()
                     await ws.send_json({"type": "auth", "ok": True})
                     log.info("Phone connected.")
                     continue
 
-                if payload.get("type") == "input":
+                message_type = payload.get("type")
+                if message_type == "input":
                     pressed = apply_state(app["gamepad"], pressed, payload)
+                elif message_type == "heartbeat":
+                    await ws.send_json({"type": "pong", "sentAt": payload.get("sentAt")})
+                elif message_type == "release":
+                    pressed = apply_state(app["gamepad"], pressed, {"buttons": [], "axes": {}, "triggers": {}})
 
             elif message.type == WSMsgType.ERROR:
                 log.warning("WebSocket error: %s", ws.exception())
                 break
     finally:
+        watchdog_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await watchdog_task
         if authenticated and app.get("active_ws") is ws:
             app["active_ws"] = None
             reset_gamepad(app["gamepad"])
@@ -204,16 +215,17 @@ async def run_server(port: int) -> None:
     pin = f"{secrets.randbelow(1_000_000):06d}"
 
     log.info("PocketPad is starting...")
-    log.info("Preparing the virtual Xbox 360 controller. This can fail if its driver is missing.")
+    log.info("Preparing the virtual Xbox 360 controller.")
     try:
         gamepad = vg.VX360Gamepad()
+        reset_gamepad(gamepad)
     except Exception as exc:
         log.exception("Could not create the virtual Xbox 360 controller.")
         log.error("The ViGEmBus driver may be missing or Windows may need to be restarted.")
         log.error("Run Install.bat again, complete any driver prompt, and restart Windows if requested.")
         raise RuntimeError(f"Virtual controller initialization failed: {exc}") from exc
 
-    app = web.Application(client_max_size=16 * 1024)
+    app = web.Application(client_max_size=8 * 1024)
     app["gamepad"] = gamepad
     app["pin"] = pin
     app["active_ws"] = None
@@ -248,7 +260,6 @@ async def run_server(port: int) -> None:
         log.info("For a PC-only test, open: http://127.0.0.1:%s", port)
     log.info("Pairing PIN: %s", pin)
     log.info("Keep the phone and PC on the same Wi-Fi.")
-    log.info("Open http://127.0.0.1:%s/health on this PC to test the server.", port)
     log.info("Keep this window open. Press Ctrl+C here to stop PocketPad.")
     log.info("========================================")
 
