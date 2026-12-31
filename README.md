@@ -55,6 +55,19 @@ PocketPad 3.0 includes an app manifest, icon, standalone display preference, and
 
 The standalone install removes most browser chrome when supported. Because the current PC companion serves the page over local HTTP, Android/browser installation support can vary. The installable web app is not a native APK; the Windows PC companion must still be running, and the phone and PC must remain on the same Wi-Fi.
 
+## Native Android app (no browser UI)
+
+The `android/` folder contains an Android Studio project for a landscape, full-screen PocketPad app. It opens the PC-hosted controller inside an Android WebView, so the phone app has no Chrome tabs or address bar.
+
+1. Install Android Studio with Android SDK API 35.
+2. Open the `android/` folder in Android Studio and let Gradle sync.
+3. Build with **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
+4. Install the debug APK shown by Android Studio.
+5. Start `Run.bat` on Windows, then enter the PC URL printed in its terminal in the Android app.
+6. Enter the six-digit PIN on the controller screen.
+
+This repository includes Android source code, not a prebuilt APK. The Android app and Windows PC must be on the same trusted Wi-Fi network. The native wrapper still uses the existing PC server and Windows virtual gamepad driver.
+
 ## New controls and indicators
 
 - **Haptics:** Toggle phone vibration feedback for button presses (only on browsers and devices that support vibration).
