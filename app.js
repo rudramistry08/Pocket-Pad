@@ -415,4 +415,11 @@
   });
 
   updateLatency(null);
+
+  // Installable app support. Service workers are available on secure origins.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // The controller remains usable if the browser blocks service workers on local HTTP.
+    });
+  }
 })();

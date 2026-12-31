@@ -233,6 +233,9 @@ async def run_server(port: int) -> None:
         web.get("/", index),
         web.get("/app.js", app_js),
         web.get("/style.css", app_css),
+        web.get("/manifest.webmanifest", lambda request: web.FileResponse(ROOT / "manifest.webmanifest", headers={"Content-Type": "application/manifest+json"})),
+        web.get("/sw.js", lambda request: web.FileResponse(ROOT / "sw.js", headers={"Content-Type": "application/javascript", "Service-Worker-Allowed": "/"})),
+        web.get("/icon.svg", lambda request: web.FileResponse(ROOT / "icon.svg", headers={"Content-Type": "image/svg+xml"})),
         web.get("/ws", websocket_handler),
         web.get("/health", health),
     ])

@@ -4,9 +4,11 @@
 
 PocketPad connects a mobile browser to a small Windows companion over your private Wi-Fi network. The companion translates touch input into a virtual XInput gamepad, so compatible Windows games can read it like a controller.
 
-## PocketPad 2.0 highlights
+## PocketPad 3.0 highlights
 
-- Landscape-first, responsive controller designed for phones and tablets
+- Redesigned controller with a true landscape-first layout and a portrait rotation prompt
+- Installable app-style home-screen experience with standalone display mode and landscape orientation hint
+- Compact touch controls that fit the phone screen without browser-page scrolling
 - Full ABXY face buttons, D-pad, L2/R2 triggers, LB/RB bumpers, Start/Back and L3/R3 stick clicks
 - Two analogue sticks with circular range and a small centre dead zone
 - Six-digit pairing PIN; one active phone session at a time
@@ -16,6 +18,7 @@ PocketPad connects a mobile browser to a small Windows companion over your priva
 - Input heartbeat and server-side timeout that resets the virtual controller if the phone disappears
 - Efficient change-driven input packets, with a lightweight heartbeat for connection health
 - No cloud account, external JavaScript libraries, or third-party web assets
+- Web app manifest, app icon and service-worker shell caching where the browser supports secure-origin service workers
 
 ## Requirements
 
@@ -38,6 +41,19 @@ PocketPad controls games running on the Windows PC. It does **not** pair directl
 7. Enter the PIN and tap **Connect to PC**.
 8. Rotate your phone to landscape for the full controller layout.
 9. Open your game and enable controller input if the game has an input-selection setting.
+
+
+## Use PocketPad like an app on Android
+
+PocketPad 3.0 includes an app manifest, icon, standalone display preference, and landscape orientation setting.
+
+1. Start the Windows companion with Run.bat.
+2. Open the PC address shown in the terminal on your Android phone using Chrome.
+3. Rotate the phone to landscape.
+4. Open Chrome's menu (⋮). If **Install app** is offered, tap it. Otherwise choose **Add to Home screen**.
+5. Launch PocketPad from the new home-screen icon.
+
+The standalone install removes most browser chrome when supported. Because the current PC companion serves the page over local HTTP, Android/browser installation support can vary. The installable web app is not a native APK; the Windows PC companion must still be running, and the phone and PC must remain on the same Wi-Fi.
 
 ## New controls and indicators
 

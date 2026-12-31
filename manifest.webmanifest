@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "PocketPad Wireless Controller",
+  "short_name": "PocketPad",
+  "description": "Wireless Xbox-compatible controller for Windows PC games.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "fullscreen"],
+  "orientation": "landscape",
+  "background_color": "#080d16",
+  "theme_color": "#080d16",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
