@@ -49,6 +49,20 @@ import androidx.compose.ui.viewinterop.AndroidView
 
 class MainActivity : ComponentActivity() {
     private var controllerWebView: WebView? = null
+    private var hidDeviceProxy: BluetoothHidDevice? = null
+
+    fun retainHidDeviceProxy(proxy: BluetoothHidDevice) {
+        hidDeviceProxy = proxy
+    }
+
+    override fun onDestroy() {
+        hidDeviceProxy?.let { proxy ->
+            getSystemService(BluetoothManager::class.java)?.adapter
+                ?.closeProfileProxy(BluetoothProfile.HID_DEVICE, proxy)
+        }
+        hidDeviceProxy = null
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,8 +125,8 @@ private fun PocketPadApp(activity: ComponentActivity, onWebViewCreated: (WebView
                     if (completed.compareAndSet(false, true)) {
                         handler.removeCallbacks(timeout)
                         checking = false
-                        hidStatus = "HID Device profile is available. This is a promising result, but TV pairing and Xbox button compatibility still need a real test."
-                        adapter.closeProfileProxy(BluetoothProfile.HID_DEVICE, proxy)
+                        hidStatus = "HID Device service connected and available. This confirms Android exposed the profile service; PocketPad still needs to register as a gamepad and test TV pairing."
+                        (activity as? MainActivity)?.retainHidDeviceProxy(proxy)
                     }
                 }
             }
