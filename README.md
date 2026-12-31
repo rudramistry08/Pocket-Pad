@@ -68,6 +68,34 @@ The `android/` folder contains an Android Studio project for a landscape, full-s
 
 This repository includes Android source code, not a prebuilt APK. The Android app and Windows PC must be on the same trusted Wi-Fi network. The native wrapper still uses the existing PC server and Windows virtual gamepad driver.
 
+## Experimental TV Mode: Bluetooth HID compatibility check
+
+PocketPad Android now includes a first-step compatibility check for phones that may act as a Bluetooth HID Device (gamepad) for a smart TV.
+
+### Why this check exists
+
+Android exposes the `BluetoothHidDevice` API from API level 28 onward. That does not guarantee every phone manufacturer's Bluetooth firmware exposes the HID Device profile, and it does not guarantee that a particular TV or cloud-gaming app accepts a custom HID gamepad report.
+
+### Check on your Android phone
+
+1. Build and install the Android app from the `android/` folder.
+2. Enable Bluetooth on the phone.
+3. Open PocketPad and tap **CHECK TV MODE SUPPORT**.
+4. Grant the **Nearby devices** permission.
+5. Read the result shown on screen.
+
+A result saying the HID Device profile is available means Android exposed the profile service. It is not yet proof of successful TV pairing or Xbox Cloud Gaming input compatibility.
+
+### LG NU870BPLA / Xbox Cloud Gaming
+
+LG lists Bluetooth controller support for selected standard controllers. Its compatibility list includes Xbox One S / Xbox Series X and Sony DualShock 4 / NVIDIA Shield controllers; LG says other standard-based Bluetooth controllers may work but are not guaranteed. A custom PocketPad HID gamepad therefore needs real pairing and in-game testing.
+
+On the TV, use **Settings → All Settings → General / External Devices → Connect Bluetooth Controller** (menu wording varies by webOS version). Only proceed with the PocketPad pairing test after the Android app has a working HID Device implementation.
+
+### Current scope
+
+This release adds a diagnostic check only. It does not yet register PocketPad as a Bluetooth gamepad, transmit controller reports, or claim compatibility with the LG TV. PC Mode remains unchanged. The next development stage is to add a standard gamepad HID report descriptor, register the HID application, implement button/axis reports, and test pairing and Xbox button mapping on the actual TV.
+
 ## New controls and indicators
 
 - **Haptics:** Toggle phone vibration feedback for button presses (only on browsers and devices that support vibration).
