@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -23,12 +23,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Use Android SDK preinstalled on GitHub runner
+      - name: Install Android SDK tools and platform
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android API 35
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          test -d "$ANDROID_HOME/platform-tools"
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
