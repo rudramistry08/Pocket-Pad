@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         hidCallback = callback
-        val sdp = BluetoothHidDeviceAppSdpSettings("PocketPad Gamepad", "Android Bluetooth gamepad", "PocketPad", BluetoothHidDevice.SUBCLASS1_GAMEPAD, descriptor)
+        val sdp = BluetoothHidDeviceAppSdpSettings("PocketPad Gamepad", "Android Bluetooth gamepad", "PocketPad", 0x04, descriptor)
         try {
             val ok = proxy.registerApp(sdp, null, null, hidExecutor, callback)
             onStatus(if (ok) "Registering PocketPad as a Bluetooth gamepad..." else "Android refused gamepad registration.")
