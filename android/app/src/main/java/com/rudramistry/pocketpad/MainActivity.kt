@@ -4,12 +4,15 @@ import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothHidDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothHidDeviceAppSdpSettings
+import android.content.Intent
 import android.bluetooth.BluetoothProfile
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import java.util.concurrent.Executors
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -50,9 +53,46 @@ import androidx.compose.ui.viewinterop.AndroidView
 class MainActivity : ComponentActivity() {
     private var controllerWebView: WebView? = null
     private var hidDeviceProxy: BluetoothHidDevice? = null
+    private val hidExecutor = Executors.newSingleThreadExecutor()
+    private var hidCallback: BluetoothHidDevice.Callback? = null
 
-    fun retainHidDeviceProxy(proxy: BluetoothHidDevice) {
-        hidDeviceProxy = proxy
+    fun retainHidDeviceProxy(proxy: BluetoothHidDevice) { hidDeviceProxy = proxy }
+
+    fun registerGamepad(onStatus: (String) -> Unit) {
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+        if (adapter == null || !adapter.isEnabled) { onStatus("Turn Bluetooth on first."); return }
+        val proxy = hidDeviceProxy
+        if (proxy == null) { onStatus("HID profile is not connected. Run the compatibility check first."); return }
+        val descriptor = byteArrayOf(
+            0x05,0x01, 0x09,0x05, 0xA1.toByte(),0x01, 0x85.toByte(),0x01,
+            0x05,0x09, 0x19,0x01, 0x29,0x10, 0x15,0x00, 0x25,0x01,
+            0x95.toByte(),0x10, 0x75,0x01, 0x81.toByte(),0x02,
+            0x05,0x01, 0x09,0x39, 0x15,0x00, 0x25,0x07, 0x35,0x00, 0x46,0x3B,0x01,
+            0x65,0x14, 0x75,0x04, 0x95.toByte(),0x01, 0x81.toByte(),0x42,
+            0x75,0x04, 0x95.toByte(),0x01, 0x81.toByte(),0x01,
+            0x05,0x01, 0x09,0x30, 0x09,0x31, 0x09,0x33, 0x09,0x34,
+            0x15,0x00, 0x26,0xFF.toByte(),0x00, 0x75,0x08, 0x95.toByte(),0x04, 0x81.toByte(),0x02,
+            0xC0.toByte()
+        )
+        val callback = object : BluetoothHidDevice.Callback() {
+            override fun onAppStatusChanged(device: android.bluetooth.BluetoothDevice?, registered: Boolean) {
+                runOnUiThread { onStatus(if (registered) "Gamepad registered. Make the phone discoverable, then pair it from the LG TV." else "Gamepad registration was rejected or stopped by Android.") }
+            }
+            override fun onConnectionStateChanged(device: android.bluetooth.BluetoothDevice?, state: Int) {
+                runOnUiThread { onStatus(when(state) {
+                    BluetoothProfile.STATE_CONNECTED -> "LG TV connected to PocketPad HID gamepad. Button-report testing is next."
+                    BluetoothProfile.STATE_CONNECTING -> "TV is connecting to PocketPad..."
+                    BluetoothProfile.STATE_DISCONNECTED -> "Gamepad registered; no TV connection yet. Open Bluetooth pairing on the TV."
+                    else -> "Bluetooth gamepad state: $state"
+                }) }
+            }
+        }
+        hidCallback = callback
+        val sdp = BluetoothHidDeviceAppSdpSettings("PocketPad Gamepad", "Android Bluetooth gamepad", "PocketPad", BluetoothHidDevice.SUBCLASS1_GAMEPAD, descriptor)
+        try {
+            val ok = proxy.registerApp(sdp, null, null, hidExecutor, callback)
+            onStatus(if (ok) "Registering PocketPad as a Bluetooth gamepad..." else "Android refused gamepad registration.")
+        } catch (e: SecurityException) { onStatus("Bluetooth permission missing: allow Nearby devices.") }
     }
 
     override fun onDestroy() {
@@ -94,6 +134,7 @@ private fun PocketPadApp(activity: ComponentActivity, onWebViewCreated: (WebView
     var error by remember { mutableStateOf<String?>(null) }
     var hidStatus by remember { mutableStateOf("Not checked yet. This test checks whether Android exposes the Bluetooth HID Device profile.") }
     var checking by remember { mutableStateOf(false) }
+    var gamepadStatus by remember { mutableStateOf("Gamepad not registered yet.") }
 
     fun checkHidProfile() {
         val manager = activity.getSystemService(BluetoothManager::class.java)
@@ -190,6 +231,9 @@ private fun PocketPadApp(activity: ComponentActivity, onWebViewCreated: (WebView
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (checking) "CHECKING..." else "CHECK TV MODE SUPPORT") }
 
+                    Button(onClick = { (activity as? MainActivity)?.registerGamepad { gamepadStatus = it } }, modifier = Modifier.fillMaxWidth()) { Text("REGISTER BLUETOOTH GAMEPAD") }
+                    Text(gamepadStatus, color = Color(0xFFB7C5D8))
+                    Text("After registration, open LG TV Bluetooth controller pairing and look for PocketPad Gamepad.", color = Color(0xFFB7C5D8))
                     Text("PC MODE · Existing Windows controller", color = Color(0xFF61E7D4))
                     OutlinedTextField(
                         value = serverAddress,
