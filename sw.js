@@ -1,5 +1,5 @@
-const CACHE = "pocketpad-shell-v3";
-const ASSETS = ["/", "/style.css?v=3.0", "/app.js?v=3.0", "/manifest.webmanifest", "/icon.svg"];
+const CACHE = "pocketpad-shell-v3.1";
+const ASSETS = ["/", "/style.css?v=3.1", "/app.js?v=3.1", "/manifest.webmanifest", "/icon.svg"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
